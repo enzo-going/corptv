@@ -5,7 +5,7 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js",
+    "dev": "node --watch src/server.js",
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
@@ -14,9 +14,6 @@
     "multer": "^2.4.0",
     "nedb-promises": "^6.2.4",
     "uuid": "14.0.3"
-  },
-  "devDependencies": {
-    "nodemon": "^3.0.3"
   },
   "engines": {
     "node": ">=22"
