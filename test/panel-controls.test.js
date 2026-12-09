@@ -53,7 +53,7 @@ test('o painel mostra desde quando a tela sumiu e pede recarga à TV', () => {
 
 test('Aparelhos é uma página só do TI, com um comando único para Raspberry nova', () => {
   // Um comando só, igual para toda Raspberry, num lugar só — nada por tela.
-  assert.ok(panel.includes("function piCommand(origin){return 'curl -fsSL '+origin+'/pi/preparar.sh | sudo bash';}"));
+  assert.ok(panel.includes("function piCommand(origin){return 'sudo env CORPTV_SERVIDOR='+origin+' bash ./preparar-pi.sh';}"));
   assert.ok(panel.includes(`onclick="goTo('aparelhos',this)"`));
   assert.ok(panel.includes(`<button class="nav-item" data-admin-only hidden onclick="goTo('aparelhos',this)">`));
   assert.ok(panel.includes("if((p==='users'||p==='audit'||p==='aparelhos'||p==='rede')&&(!permissions||!permissions.users))"));

@@ -154,7 +154,7 @@ test('o quiosque funciona no Wayland (labwc) e no X11, com um navegador só', ()
 
 test('o preparo da Pi instala o quiosque e deixa ela ligar direto na tela', () => {
   const script = fs.readFileSync(path.join(__dirname, '../agente/preparar-pi.sh'), 'utf8');
-  assert.ok(script.includes('install -m 755 "$tmp/iniciar-quiosque.sh" /opt/corptv-agente/iniciar-quiosque.sh'));
+  assert.ok(script.includes('install -m 755 "$PASTA_AGENTE/iniciar-quiosque.sh" /opt/corptv-agente/iniciar-quiosque.sh'));
   assert.ok(script.includes('"$casa/.config/autostart/corptv-quiosque.desktop"'));
   assert.ok(script.includes('raspi-config nonint do_blanking 1'));
   assert.ok(script.includes('raspi-config nonint do_boot_behaviour B4'));
@@ -198,10 +198,11 @@ test('o serviço do agente roda com usuário próprio e config do aparelho fora 
   assert.doesNotMatch(servico, /^Environment=CORPTV_(SERVIDOR|TELA)=/m);
 });
 
-test('o script de preparo da Pi é válido e seguro para "curl | bash"', () => {
+test('o script de preparo da Pi usa somente artefatos locais conferidos', () => {
   const arquivo = path.join(__dirname, '../agente/preparar-pi.sh');
   const script = fs.readFileSync(arquivo, 'utf8');
-  // Tudo dentro de main(): o bash lê o script inteiro antes de executar.
+  assert.doesNotMatch(script, /curl[^\n]*\/pi\/agente/);
+  assert.ok(script.includes('22|24|26'));
   assert.ok(script.includes('\nmain() {\n'));
   assert.ok(script.includes('\nmain "$@"\n'));
   assert.ok(script.includes('apt-get install -y -qq nodejs </dev/null'));

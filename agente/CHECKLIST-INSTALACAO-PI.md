@@ -57,7 +57,7 @@ sudo apt install -y nodejs chromium-browser curl
 node -v
 ```
 
-- [ ] `node -v` respondeu **v18 ou maior**
+- [ ] `/usr/bin/node -v` respondeu **v22, v24 ou v26 LTS** com as atualizações da série
 - [ ] Se `chromium-browser` não existir, instale `chromium` e ajuste o nome no fim do `iniciar-quiosque.sh`
 
 ### Sessão gráfica e tela sem apagar

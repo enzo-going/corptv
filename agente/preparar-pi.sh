@@ -1,20 +1,17 @@
 #!/bin/bash
 # CorporTV - prepara uma Raspberry Pi para exibir uma tela.
 #
-# Não precisa guardar este arquivo nem lembrar que ele existe: o painel mostra o
-# comando em Telas → Aparelhos, e o servidor entrega o script na mesma versão
-# dele. Uma vez em cada Pi nova, com rede — o comando é igual para todas:
+# Use a pasta agente/ completa de uma versão conferida do CorporTV. Uma vez em
+# cada Pi nova, entre nessa pasta e informe o endereço indicado pelo painel:
 #
-#   curl -fsSL http://SEU-SERVIDOR/pi/preparar.sh | sudo bash
+#   sudo env CORPTV_SERVIDOR=https://SEU-SERVIDOR bash ./preparar-pi.sh
 #
 # Depois a Pi aparece sozinha no painel (Telas → Aparelhos) e a tela que ela
-# exibe se escolhe ali. Opcional: "... | sudo bash -s -- <tela>" já deixa uma
+# exibe se escolhe ali. Um nome de tela após preparar-pi.sh já deixa uma
 # tela escolhida. Pode rodar de novo (atualizar o agente): cada passo confere
 # antes de mexer. Mexe só nesta Pi — nada na rede, no roteador ou no servidor.
 set -euo pipefail
 
-# Tudo dentro de main: com "curl | bash", o bash só começa a executar depois de
-# ler o script inteiro, e nenhum comando (apt, por exemplo) engole o resto dele.
 main() {
 
 SERVIDOR="${CORPTV_SERVIDOR:-__SERVIDOR__}"
@@ -25,6 +22,11 @@ ok()    { printf '   ok: %s\n' "$1"; }
 falha() { printf '\nERRO: %s\n' "$1" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || falha "rode com sudo (veja o comando no painel)"
+[[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]] || falha "execute o script de uma pasta agente/ conferida"
+PASTA_AGENTE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+for artefato in agente.js corptv-agente.service iniciar-quiosque.sh corptv-quiosque.desktop; do
+  [[ -f "$PASTA_AGENTE/$artefato" && ! -L "$PASTA_AGENTE/$artefato" ]] || falha "arquivo local ausente ou inválido: $artefato"
+done
 case "$SERVIDOR" in
   http://*|https://*) ;;
   *) falha "endereço do servidor desconhecido; baixe o script pelo comando do painel" ;;
@@ -139,24 +141,25 @@ fi
 
 # ── 3. Node.js ───────────────────────────────────────────────────────────────
 passo "Node.js"
-if ! command -v node >/dev/null 2>&1; then
+if [ ! -x /usr/bin/node ]; then
   apt-get update -qq </dev/null
   apt-get install -y -qq nodejs </dev/null >/dev/null
 fi
-versao=$(node -p 'process.versions.node.split(".")[0]')
-[ "$versao" -ge 18 ] || falha "Node $versao é antigo demais (precisa de 18 ou mais)"
-ok "node $(node -v)"
+versao=$(/usr/bin/node -p 'process.versions.node.split(".")[0]')
+case "$versao" in
+  22|24|26) ;;
+  *) falha "Node $versao sem suporte pelo instalador; instale uma versão LTS atual (22, 24 ou 26)" ;;
+esac
+ok "node $(/usr/bin/node -v)"
 
 # ── 4. Agente ────────────────────────────────────────────────────────────────
 passo "Agente"
 mkdir -p /opt/corptv-agente /etc/corptv
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -fsS -m 60 -o "$tmp/agente.js" "$SERVIDOR/pi/agente/agente.js"
-curl -fsS -m 60 -o "$tmp/corptv-agente.service" "$SERVIDOR/pi/agente/corptv-agente.service"
-node --check "$tmp/agente.js" || falha "agente.js baixado veio corrompido"
-install -m 644 "$tmp/agente.js" /opt/corptv-agente/agente.js
-install -m 644 "$tmp/corptv-agente.service" /etc/systemd/system/corptv-agente.service
+/usr/bin/node --check "$PASTA_AGENTE/agente.js" || falha "agente.js local veio corrompido"
+install -m 644 "$PASTA_AGENTE/agente.js" /opt/corptv-agente/agente.js
+install -m 644 "$PASTA_AGENTE/corptv-agente.service" /etc/systemd/system/corptv-agente.service
 
 # Configuração do aparelho: grava o servidor (e a tela, se foi informada) e
 # mantém qualquer outro ajuste que já estivesse ali.
@@ -192,18 +195,16 @@ if [ -z "$usuario" ] || [ "$usuario" = root ]; then usuario=$(getent passwd 1000
 [ -n "$usuario" ] || falha "não achei o usuário da área de trabalho desta Pi"
 casa=$(getent passwd "$usuario" | cut -d: -f6)
 grupo=$(id -gn "$usuario")
-curl -fsS -m 60 -o "$tmp/iniciar-quiosque.sh" "$SERVIDOR/pi/agente/iniciar-quiosque.sh"
-curl -fsS -m 60 -o "$tmp/corptv-quiosque.desktop" "$SERVIDOR/pi/agente/corptv-quiosque.desktop"
-bash -n "$tmp/iniciar-quiosque.sh" || falha "iniciar-quiosque.sh baixado veio corrompido"
-install -m 755 "$tmp/iniciar-quiosque.sh" /opt/corptv-agente/iniciar-quiosque.sh
+bash -n "$PASTA_AGENTE/iniciar-quiosque.sh" || falha "iniciar-quiosque.sh local veio corrompido"
+install -m 755 "$PASTA_AGENTE/iniciar-quiosque.sh" /opt/corptv-agente/iniciar-quiosque.sh
 # O autostart da área de trabalho vale no X11 e no labwc (Wayland) do Raspberry Pi OS.
 install -d -m 755 -o "$usuario" -g "$grupo" "$casa/.config" "$casa/.config/autostart"
-install -m 644 -o "$usuario" -g "$grupo" "$tmp/corptv-quiosque.desktop" "$casa/.config/autostart/corptv-quiosque.desktop"
+install -m 644 -o "$usuario" -g "$grupo" "$PASTA_AGENTE/corptv-quiosque.desktop" "$casa/.config/autostart/corptv-quiosque.desktop"
 ok "abre sozinho na sessão de $usuario"
 # O mesmo atalho no menu: depois de fechar a tela cheia para manutenção (Alt+F4),
 # "CorporTV na TV" volta sem precisar reiniciar a Pi.
 install -d -m 755 -o "$usuario" -g "$grupo" "$casa/.local" "$casa/.local/share" "$casa/.local/share/applications"
-install -m 644 -o "$usuario" -g "$grupo" "$tmp/corptv-quiosque.desktop" "$casa/.local/share/applications/corptv-quiosque.desktop"
+install -m 644 -o "$usuario" -g "$grupo" "$PASTA_AGENTE/corptv-quiosque.desktop" "$casa/.local/share/applications/corptv-quiosque.desktop"
 ok "atalho \"CorporTV na TV\" no menu"
 # A página é em português e o Raspberry Pi OS vem em inglês: o Chromium oferecia
 # traduzir a cada troca de conteúdo. A política do navegador desliga a tradução.

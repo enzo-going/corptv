@@ -46,27 +46,27 @@ que ao agente, que responde com os arquivos locais.
 
 ## Instalação — Raspberry Pi
 
-Não precisa decorar nada nem procurar este arquivo: no painel, em **Telas →
-Aparelhos**, o perfil TI vê **"Preparar uma Raspberry nova"** com o comando
-pronto. É **o mesmo comando para todas as Pis**, rodado **uma vez** em cada uma,
-com rede, no terminal dela:
+No painel, abra **Aparelhos → Adicionar Raspberry** com o perfil TI para ver o
+endereço do servidor. Copie a pasta `agente/` completa de uma versão do
+CorporTV que você conferiu para a Raspberry. Entre na pasta e execute:
 
 ```bash
-curl -fsSL http://SEU-SERVIDOR/pi/preparar.sh | sudo bash
+sudo env CORPTV_SERVIDOR=https://SEU-SERVIDOR bash ./preparar-pi.sh
 ```
 
 Depois disso a Pi aparece sozinha em **Telas → Aparelhos**, e a tela que ela
 exibe se escolhe ali, numa lista — inclusive para trocar depois, sem voltar à Pi.
 Telas novas não pedem nada: `corportv/player/<tela>` já abre em qualquer aparelho.
 
-O script (`preparar-pi.sh`) vem do próprio servidor, na mesma versão dele, e:
+Use a pasta `agente/` da mesma versão do servidor. O script instala o agente, a
+unidade systemd e o quiosque a partir dessa pasta local. O script também:
 
 - confere que o servidor responde;
 - põe o domínio do servidor como sufixo nas redes da Pi — o nome curto
   (`corportv/`) passa a abrir no navegador, sem mexer no roteador;
 - desliga a economia de energia do Wi-Fi;
-- instala o Node.js (se faltar), o agente e o serviço, com a configuração do
-  aparelho em `/etc/corptv/agente.env`.
+- confere uma série Node.js LTS suportada (22, 24 ou 26) e registra a configuração
+  do aparelho em `/etc/corptv/agente.env`.
 
 Pode ser repetido sem risco: para trocar a tela ou atualizar o agente, rode de
 novo. Mexe só na Pi — nada na rede, no roteador ou no servidor.
