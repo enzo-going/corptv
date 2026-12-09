@@ -67,15 +67,19 @@ test('inicialização usa código descartável na rede e cria o primeiro adminis
 
   const status = await send('/api/setup/status');
   assert.deepEqual(status.data, {
-    needs_setup: true, local: true, allowed: true, activation_required: false
+    needs_setup: true, local: true, allowed: true, activation_required: true
   });
   assert.match(status.response.headers.get('cache-control'), /no-store/);
   assert.equal(fs.existsSync(path.join(sandbox, 'logs', 'corptv-setup-code.txt')), true);
 
+  const setupCode = fs.readFileSync(path.join(sandbox, 'logs', 'corptv-setup-code.txt'), 'utf8').trim();
+  const withoutCode = await send('/api/setup', { method: 'POST', body: {} });
+  assert.equal(withoutCode.response.status, 403);
+
   // Endereços fictícios: simula clientes chegando por um proxy confiável local.
   app.set('trust proxy', 1);
   try {
-    const headers = { 'x-forwarded-for': 'fd00::10' };
+    const headers = { 'x-forwarded-for': 'fd00::10', 'x-forwarded-proto': 'https' };
     const remoteStatus = await send('/api/setup/status', { headers });
     assert.equal(remoteStatus.data.local, false);
     assert.equal(remoteStatus.data.activation_required, true);
@@ -85,7 +89,7 @@ test('inicialização usa código descartável na rede e cria o primeiro adminis
     });
     assert.equal(remoteSetup.response.status, 403, 'o proxy não pode dispensar o código de ativação');
     const publicSetup = await send('/api/setup', {
-      method: 'POST', headers: { 'x-forwarded-for': '2001:db8::10' }, body: {}
+      method: 'POST', headers: { 'x-forwarded-for': '2001:db8::10', 'x-forwarded-proto': 'https' }, body: {}
     });
     assert.equal(publicSetup.response.status, 403);
   } finally {
@@ -99,17 +103,17 @@ test('inicialização usa código descartável na rede e cria o primeiro adminis
   assert.equal(wrongOrigin.response.status, 403);
 
   const shortPassword = await send('/api/setup', {
-    method: 'POST', body: { name: 'Administrador TI', username: 'admin-ti', password: 'abcd' }
+    method: 'POST', body: { setup_code: setupCode, name: 'Administrador TI', username: 'admin-ti', password: 'abcd' }
   });
   assert.equal(shortPassword.response.status, 400);
   assert.equal(shortPassword.data.error, 'A senha deve ter pelo menos 5 caracteres.');
 
   const setupAttempts = await Promise.all([
     send('/api/setup', {
-      method: 'POST', body: { name: 'Administrador TI', username: 'admin-ti', password: 'abcde' }
+      method: 'POST', body: { setup_code: setupCode, name: 'Administrador TI', username: 'admin-ti', password: 'abcde' }
     }),
     send('/api/setup', {
-      method: 'POST', body: { name: 'Administrador TI', username: 'admin-ti', password: 'abcde' }
+      method: 'POST', body: { setup_code: setupCode, name: 'Administrador TI', username: 'admin-ti', password: 'abcde' }
     })
   ]);
   const setup = setupAttempts.find(result => result.response.status === 201);
@@ -131,8 +135,8 @@ test('inicialização usa código descartável na rede e cria o primeiro adminis
     method: 'POST', headers: { 'x-forwarded-proto': 'https' },
     body: { username: 'admin-ti', password: 'abcde' }
   });
-  assert.equal(spoofedHttps.response.status, 200);
-  assert.doesNotMatch(spoofedHttps.response.headers.get('set-cookie'), /;\s*Secure/i);
+  assert.equal(spoofedHttps.response.status, 426);
+  assert.equal(spoofedHttps.response.headers.get('set-cookie'), null);
 
   const repeated = await send('/api/setup', {
     method: 'POST', body: { name: 'Outro TI', username: 'outro-ti', password: 'Outra senha corporativa 2026!' }

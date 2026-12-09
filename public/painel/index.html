@@ -457,7 +457,7 @@
         <div class="card-title">Adicionar uma Raspberry</div>
         <ol class="pi-steps">
           <li>Ligue a Raspberry na TV, na energia e na rede.</li>
-          <li>Abra o terminal dela, cole o comando abaixo e digite a senha.</li>
+          <li>Copie a pasta agente/ da versão conferida para a Raspberry, abra o terminal nessa pasta e execute o comando abaixo.</li>
           <li>Em até 1 minuto ela aparece na lista abaixo. Escolha a tela que ela mostra.</li>
         </ol>
         <div class="url-box">
@@ -1704,7 +1704,7 @@ function toggleScreenMenu(id){
 function volumeText(v){return v===0?'Mudo':v+'%';}
 // O comando que prepara uma Raspberry nova: o mesmo para todas, rodado uma vez em
 // cada uma. O script vem do próprio servidor, então ninguém precisa guardá-lo.
-function piCommand(origin){return 'curl -fsSL '+origin+'/pi/preparar.sh | sudo bash';}
+function piCommand(origin){return 'sudo env CORPTV_SERVIDOR='+origin+' bash ./preparar-pi.sh';}
 // Aparelho manda sinal a cada 15 s; 1 minuto sem sinal (4 perdidos) = desligado.
 function deviceOnline(d){return !!d.last_seen&&(Date.now()-new Date(d.last_seen).getTime())<60000;}
 function nomeDaTv(d){return d.apelido||d.name;}

@@ -86,6 +86,15 @@ function isSecureRequest(req) {
   return req.secure;
 }
 
+function requireManagementTransport(req, res, next) {
+  const directLocal = isLoopback(req) && !req.get('forwarded') &&
+    !req.get('x-forwarded-for') && !req.get('x-forwarded-proto') && !req.get('x-real-ip');
+  if (isSecureRequest(req) || directLocal || process.env.CORPTV_ALLOW_INSECURE_MANAGEMENT === '1') {
+    return next();
+  }
+  return res.status(426).json({ error: 'O acesso de gestão pela rede exige HTTPS.' });
+}
+
 function sameOrigin(req) {
   const origin = req.get('origin');
   if (!origin) return true;
@@ -125,6 +134,7 @@ function csvCell(value) {
 }
 
 function createAuth({ app, db, audit, log, setupCodeFile }) {
+  app.use(['/login', '/setup', '/api/auth', '/api/setup', '/api/users', '/api/audit'], requireManagementTransport);
   const loginFile = path.join(__dirname, '../public/login/index.html');
   const dummyHashPromise = hashPassword('CorporTV-dummy-password-value');
   let setupCode = null;
@@ -275,6 +285,10 @@ function createAuth({ app, db, audit, log, setupCodeFile }) {
   }
 
   async function requirePanelPage(req, res, next) {
+    return requireManagementTransport(req, res, () => resolvePanelPage(req, res, next));
+  }
+
+  async function resolvePanelPage(req, res, next) {
     await db.ready;
     if (await userCount() === 0) {
       if (isPrivateNetwork(req)) return res.redirect('/setup');
@@ -288,6 +302,10 @@ function createAuth({ app, db, audit, log, setupCodeFile }) {
 
   async function requireManagementApi(req, res, next) {
     if (ROTAS_DOS_APARELHOS.has(req.path) || req.path.startsWith('/player/')) return next();
+    return requireManagementTransport(req, res, () => authorizeManagementApi(req, res, next));
+  }
+
+  async function authorizeManagementApi(req, res, next) {
     await requireSession(req, res, async () => {
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
         if (req.user.role === 'viewer') {
@@ -351,8 +369,10 @@ function createAuth({ app, db, audit, log, setupCodeFile }) {
   app.get('/api/setup/status', authRequestLimiter, async (req, res) => {
     const local = isLoopback(req);
     const allowed = isPrivateNetwork(req);
+    const needsSetup = await userCount() === 0;
+    if (needsSetup && allowed) await ensureSetupCode();
     res.set('Cache-Control', 'no-store');
-    res.json({ needs_setup: await userCount() === 0, local, allowed, activation_required: allowed && !local });
+    res.json({ needs_setup: needsSetup, local, allowed, activation_required: allowed && needsSetup });
   });
 
   app.post('/api/setup', authRequestLimiter, async (req, res) => {
@@ -363,22 +383,20 @@ function createAuth({ app, db, audit, log, setupCodeFile }) {
     setupCreationInProgress = true;
     try {
       if (await userCount() !== 0) return res.status(409).json({ error: 'A configuração inicial já foi concluída.' });
-      if (!isLoopback(req)) {
-        const usernameForLimit = '__initial_setup__';
-        const ip = String(req.ip || '');
-        if (loginBlocked(ip, usernameForLimit)) {
-          return res.status(429).json({ error: 'Muitas tentativas. Aguarde 15 minutos e tente novamente.' });
-        }
-        const expected = await ensureSetupCode();
-        if (!safeEqualText(normalizeSetupCode(req.body && req.body.setup_code), normalizeSetupCode(expected))) {
-          registerLoginFailure(ip, usernameForLimit);
-          await audit.fromRequest(req, {
-            actor: null, action: 'setup.failure', entity_type: 'authentication', outcome: 'failure'
-          });
-          return res.status(403).json({ error: 'Código de ativação inválido.' });
-        }
-        clearLoginFailures(ip, usernameForLimit);
+      const usernameForLimit = '__initial_setup__';
+      const ip = chaveDeLimite(req);
+      if (loginBlocked(ip, usernameForLimit)) {
+        return res.status(429).json({ error: 'Muitas tentativas. Aguarde 15 minutos e tente novamente.' });
       }
+      const expected = await ensureSetupCode();
+      if (!expected || !safeEqualText(normalizeSetupCode(req.body && req.body.setup_code), normalizeSetupCode(expected))) {
+        registerLoginFailure(ip, usernameForLimit);
+        await audit.fromRequest(req, {
+          actor: null, action: 'setup.failure', entity_type: 'authentication', outcome: 'failure'
+        });
+        return res.status(403).json({ error: 'Código de ativação inválido.' });
+      }
+      clearLoginFailures(ip, usernameForLimit);
       const username = validateUsername(req.body && req.body.username);
       const name = cleanName(req.body && req.body.name);
       const password = validatePassword(req.body && req.body.password, username.value);
@@ -408,7 +426,7 @@ function createAuth({ app, db, audit, log, setupCodeFile }) {
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Origem inválida.' });
     const username = normalizeUsername(req.body && req.body.username);
     const password = String((req.body && req.body.password) || '');
-    const ip = String(req.ip || '');
+    const ip = chaveDeLimite(req);
     if (loginBlocked(ip, username)) {
       await audit.fromRequest(req, {
         actor: null, action: 'login.blocked', entity_type: 'authentication', outcome: 'denied', details: { username }

@@ -72,23 +72,22 @@ npm ci
 npm start
 ```
 
-No primeiro início, abra `http://IP_DO_SERVIDOR:3000/setup` pela rede interna e
-crie a conta inicial do setor de TI. Informe o código único gravado em
-`CORPTV_LOG_DIR/corptv-setup-code.txt`; o arquivo e a rota de cadastro são
-desativados automaticamente assim que o primeiro administrador é criado. No
-navegador do próprio servidor (`localhost`), o código não é solicitado.
+No primeiro início, abra `http://localhost:3000/setup` no servidor ou o endereço
+HTTPS da aplicação na rede interna. Crie a conta inicial do setor de TI com o
+código único gravado em `CORPTV_LOG_DIR/corptv-setup-code.txt`. O arquivo é
+removido e o cadastro inicial é desativado após a criação do administrador.
 
 Abra:
 
-- Painel: `http://IP_DO_SERVIDOR:3000/painel`
+- Painel no servidor: `http://localhost:3000/painel`
 - Player: `http://IP_DO_SERVIDOR:3000/player/ID_DA_TELA`
 - Saúde: `http://IP_DO_SERVIDOR:3000/health`
 
-No celular, conecte-se à rede interna e use o endereço completo fornecido pela
-TI, incluindo `http://` ou `https://` e a porta, quando houver. Um nome curto
+No celular, conecte-se à rede interna e use o endereço HTTPS completo fornecido
+pela TI, incluindo a porta, quando houver. Um nome curto
 como `corportv` pode funcionar no PC porque o Windows completa o domínio da
 empresa; o celular pode não receber essa configuração. Nesse caso, use o nome
-DNS completo ou `http://IP_DO_SERVIDOR:3000/painel`. O nome completo também
+DNS completo no endereço HTTPS. O nome completo também
 depende de o Wi-Fi fornecer o DNS interno. Para manter o nome curto em todos os
 dispositivos, a TI precisa conferir o DNS e o domínio de pesquisa entregue pelo
 DHCP da rede. Alterar o HTML não configura a resolução de nomes do celular.
@@ -120,7 +119,8 @@ As variáveis abaixo são opcionais. O arquivo `.env.example` serve como referê
 | `CORPTV_AUTH_REQUESTS_PER_MINUTE` | `120` | Limite por IP para autenticação, usuários e auditoria |
 | `CORPTV_SESSION_HOURS` | `8` | Duração máxima de uma sessão do painel |
 | `CORPTV_SESSION_IDLE_MINUTES` | `60` | Expiração após inatividade |
-| `CORPTV_TRUST_PROXY` | `0` | Use `1` somente atrás de um proxy reverso confiável que encerra HTTPS |
+| `CORPTV_TRUST_PROXY` | `0` | Use `1` com um proxy reverso confiável na mesma máquina que encerre HTTPS e substitua os cabeçalhos de encaminhamento |
+| `CORPTV_ALLOW_INSECURE_MANAGEMENT` | `0` | Use `1` temporariamente em uma rede interna isolada durante a migração administrativa para HTTPS |
 | `CORPTV_ENDERECO_PUBLICO` | vazio | Endereço que o painel usa nos links do player, ex.: `http://corportv`. Vazio = o endereço pelo qual o painel foi aberto — em produção, o valor do servidor fica em `iniciar.local.bat` (fora do repositório; modelo em `iniciar.local.exemplo.bat`) |
 
 ## Usuários e auditoria
@@ -236,12 +236,14 @@ são derivadas com `scrypt`; tokens de sessão só são persistidos como SHA-256
 o cookie é `HttpOnly` e `SameSite=Strict`. O upload exige uma combinação
 permitida de extensão e MIME e também confere a assinatura binária do arquivo.
 
-Na instalação padrão em HTTP, o cookie não pode usar o atributo `Secure`.
-Mantenha o serviço em uma rede interna controlada. Antes de atravessar redes não
-confiáveis ou ser exposto à internet, coloque toda a aplicação atrás de HTTPS e
-um proxy reverso. Nesse cenário, defina `CORPTV_TRUST_PROXY=1` para o Express
-reconhecer HTTPS e marcar o cookie como `Secure`; não habilite a opção quando o
-cliente puder acessar diretamente o servidor. Consulte [SECURITY.md](SECURITY.md) para reportar
+O painel e a API de gestão exigem HTTPS pela rede. Acesso direto a `localhost`
+continua disponível para operação local. Configure um proxy TLS na mesma máquina,
+substitua os cabeçalhos de encaminhamento, bloqueie acesso de clientes à porta do
+backend e defina `CORPTV_TRUST_PROXY=1` para emitir cookies `Secure`. As rotas de
+TV e mídia aceitam clientes sem sessão de gestão. Restrinja essas rotas à VLAN
+das TVs ou a uma VPN quando publicar o painel. Para instalações existentes em
+HTTP, `CORPTV_ALLOW_INSECURE_MANAGEMENT=1` mantém a gestão acessível durante uma
+migração em rede isolada. Consulte [SECURITY.md](SECURITY.md) para reportar
 vulnerabilidades.
 
 ## Agente local nos aparelhos

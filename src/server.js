@@ -22,7 +22,7 @@ const {
 } = require('./uploads');
 
 const app = express();
-if (process.env.CORPTV_TRUST_PROXY === '1') app.set('trust proxy', 1);
+if (process.env.CORPTV_TRUST_PROXY === '1') app.set('trust proxy', 'loopback');
 const PORT = process.env.PORT || 3000;
 const STARTED_AT = Date.now();
 // Os caminhos configuráveis permitem testar a aplicação contra uma cópia

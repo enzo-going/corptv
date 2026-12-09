@@ -63,10 +63,12 @@ test.before(async () => {
   server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
+  await fetch(baseUrl + '/api/setup/status');
+  const setupCode = fs.readFileSync(path.join(process.env.CORPTV_LOG_DIR, 'corptv-setup-code.txt'), 'utf8').trim();
   const setup = await fetch(baseUrl + '/api/setup', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'Administrador dos testes', username: 'test-admin', password: 'Senha segura de testes 2026!' })
+    body: JSON.stringify({ setup_code: setupCode, name: 'Administrador dos testes', username: 'test-admin', password: 'Senha segura de testes 2026!' })
   });
   assert.equal(setup.status, 201);
   authCookie = setup.headers.get('set-cookie').split(';')[0];

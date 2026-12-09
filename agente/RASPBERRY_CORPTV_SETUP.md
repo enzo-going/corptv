@@ -67,26 +67,26 @@ sudo apt update
 sudo apt install -y curl chromium
 ```
 
-O quiosque procura `chromium-browser` e depois `chromium`. Node.js precisa ser
-versão 18 ou superior; se uma versão antiga já estiver instalada, o preparo para
-com erro em vez de atualizá-la automaticamente. O serviço usa `/usr/bin/node`.
+O quiosque procura `chromium-browser` e depois `chromium`. Use uma versão
+atualizada do Node.js LTS 22, 24 ou 26 em `/usr/bin/node`. O preparo recusa séries
+sem suporte.
 
 ## 3. Preparar uma Pi nova
 
 No painel, com perfil TI, abra **Aparelhos → Adicionar Raspberry** e copie o
-comando de preparo. Use o endereço completo mostrado pelo painel. Exemplo:
+comando de preparo. Copie para a Pi a pasta `agente/` completa da versão conferida
+do CorporTV e execute o comando nessa pasta com o endereço da instalação.
 
 ```bash
-curl -fsSL http://tv.exemplo.local/pi/preparar.sh | sudo bash
+sudo env CORPTV_SERVIDOR=https://tv.exemplo.local bash ./preparar-pi.sh
 ```
 
 Execute no terminal do usuário que terá a sessão gráfica. O script escolhe
 `SUDO_USER`; se estiver executando como root, tenta o usuário de UID 1000.
 Confira essa escolha se houver vários usuários na Pi.
 
-O endereço `/pi/preparar.sh` entrega o script com o servidor preenchido. Executar
-diretamente a cópia do repositório, que contém `__SERVIDOR__`, não é equivalente.
-Não é necessário informar o nome de uma tela: a seleção normal acontece no painel.
+Informe o endereço do servidor em `CORPTV_SERVIDOR`. O script usa apenas os
+artefatos da pasta local. A escolha da tela é feita normalmente no painel.
 
 Antes de preparar uma Pi que já está em uso, guarde uma cópia dos arquivos
 existentes listados nas tabelas abaixo e anote os ajustes de rede, login e tela.
