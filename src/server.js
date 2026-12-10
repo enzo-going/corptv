@@ -117,8 +117,8 @@ app.use('/api', (req, res, next) => {
 fs.mkdirSync(uploadsDir, { recursive: true });
 fs.mkdirSync(logDir, { recursive: true });
 
-// Autenticacao protege apenas o painel e a API de gestao. Player, heartbeat,
-// midias e health continuam publicos para as TV boxes funcionarem sem conta.
+const { createDeviceAuth, DEVICE_ID } = require('./device-auth');
+const authenticateDevice = createDeviceAuth(process.env.CORPTV_DEVICE_KEYS_FILE);
 const audit = createAudit(db);
 const auth = createAuth({
   app, db, audit, log,
@@ -126,6 +126,34 @@ const auth = createAuth({
 });
 app.use('/api', auth.requireManagementApi);
 app.use('/api', auth.auditManagementMutation);
+
+async function permiteAparelho(req, screenId) {
+  if (!authenticateDevice) return true;
+  const id = authenticateDevice(req);
+  if (!id || !screenId) return false;
+  const device = await db.devices.findOne({ id });
+  return !!device && device.screen_id === screenId;
+}
+
+if (authenticateDevice) {
+  app.use('/uploads', (req, res, next) => {
+    async function verificarMidia() {
+      if (req.secure && await auth.resolveSession(req)) return next();
+      const id = authenticateDevice(req);
+      const device = id && await db.devices.findOne({ id });
+      const screen = device?.screen_id && await db.screens.findOne({ id: device.screen_id });
+      if (!screen) return res.status(403).json({ error: 'Mídia não autorizada' });
+      const requested = decodeURIComponent(req.path);
+      const links = await db.gslides.find({ group_id: screen.group_id });
+      const slides = await db.slides.find({ id: { $in: links.map(link => link.slide_id) } });
+      if (!slides.some(slide => slide.url === '/uploads' + requested)) {
+        return res.status(403).json({ error: 'Mídia não autorizada' });
+      }
+      next();
+    }
+    verificarMidia().catch(next);
+  });
+}
 
 // Registra somente transferencias de midia. O log ajuda a investigar uma TV
 // sem registrar o corpo dos arquivos nem aumentar perceptivelmente o trafego.
@@ -232,7 +260,7 @@ app.get('/uploads/:arquivo', mediaRequestLimiter, (req, res, next) => {
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Content-Type', TIPOS[ext]);
     // Nomes de upload sao UUID e nunca mudam: a TV baixa uma vez por mes.
-    res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+    res.setHeader('Cache-Control', authenticateDevice ? 'private, no-store' : 'public, max-age=2592000, immutable');
     res.setHeader('ETag', etag);
     res.setHeader('Last-Modified', modificado);
 
@@ -775,6 +803,11 @@ app.delete('/api/screens/:id', async (req, res) => {
 
 // ── PLAYER API ────────────────────────────────────────────
 app.get('/api/player/:slug', playerRequestLimiter, async (req, res) => {
+  if (!(await permiteAparelho(req, req.params.slug)) &&
+      !(req.secure && await auth.resolveSession(req))) {
+    return res.status(403).json({ error: 'Tela não autorizada' });
+  }
+  if (authenticateDevice) res.setHeader('Cache-Control', 'private, no-store');
   const screen = await db.screens.findOne({ id: req.params.slug });
   if (!screen) return res.status(404).json({ error: 'Tela não encontrada' });
   const vinculos = await db.gslides.find({ group_id: screen.group_id }).sort({ position: 1 });
@@ -810,6 +843,9 @@ app.post('/api/heartbeat', heartbeatRequestLimiter, async (req, res) => {
   if (!screen_id || typeof screen_id !== 'string') {
     return res.status(400).json({ error: 'Tela obrigatória' });
   }
+  if (!(await permiteAparelho(req, screen_id))) {
+    return res.status(403).json({ error: 'Tela não autorizada' });
+  }
   const screen = await db.screens.findOne({ id: screen_id });
   if (!screen) return res.status(404).json({ error: 'Tela não encontrada' });
   const now = Date.now();
@@ -827,7 +863,6 @@ app.post('/api/heartbeat', heartbeatRequestLimiter, async (req, res) => {
 // Cada aparelho atrás de uma TV se registra sozinho a cada minuto, com um id que
 // ele mesmo gerou, e recebe de volta qual tela deve exibir. Assim a Pi é
 // preparada com um comando igual para todas e a tela se escolhe no painel.
-const ID_APARELHO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LIMITE_APARELHOS = 500;
 const aparelhoLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false, keyGenerator: chaveDeLimite });
 
@@ -865,7 +900,10 @@ app.post('/api/aparelhos/registro', aparelhoLimiter, async (req, res) => {
   // O IP que a Pi informa (o servidor vê o nginx, não a Pi). Só o formato; o
   // resto é ignorado para nada estranho chegar ao painel.
   const ip = typeof ipInformado === 'string' && /^(\d{1,3}\.){3}\d{1,3}$/.test(ipInformado) ? ipInformado : null;
-  if (typeof id !== 'string' || !ID_APARELHO.test(id)) return res.status(400).json({ error: 'Aparelho inválido' });
+  if (typeof id !== 'string' || !DEVICE_ID.test(id)) return res.status(400).json({ error: 'Aparelho inválido' });
+  if (authenticateDevice && authenticateDevice(req) !== id) {
+    return res.status(403).json({ error: 'Aparelho não autorizado' });
+  }
   return db.executarEmSerie('aparelhos', async () => {
     const agora = new Date().toISOString();
     let aparelho = await db.devices.findOne({ id });
@@ -873,7 +911,7 @@ app.post('/api/aparelhos/registro', aparelhoLimiter, async (req, res) => {
       if (await db.devices.count({}) >= LIMITE_APARELHOS) return res.status(429).json({ error: 'Aparelhos demais cadastrados' });
       // Aparelho instalado antes desta versão já tinha a tela na configuração local:
       // entra no painel com ela, sem ninguém precisar escolher de novo.
-      const screen_id = (await telaExiste(tela_local)) ? tela_local : null;
+      const screen_id = !authenticateDevice && await telaExiste(tela_local) ? tela_local : null;
       aparelho = { id, name: nomeAparelho(nome), ip, screen_id, situacao, last_seen: agora, created_at: agora };
       await db.devices.insert(aparelho);
       log('INFO', 'aparelho novo', { aparelho: id, nome: aparelho.name, tela: screen_id });
@@ -1091,7 +1129,9 @@ app.get(['/painel', '/painel/', '/painel/index.html'], (req, res) => {
   res.sendFile(path.join(__dirname, '../public/painel/index.html'));
 });
 app.get('/', (req, res) => res.redirect('/painel'));
-app.use(express.static(path.join(__dirname, '../public')));
+// Com autenticação de aparelhos, os arquivos só saem pelas rotas explícitas.
+// O static decodifica caminhos e poderia contornar o guard de /uploads.
+if (!authenticateDevice) app.use(express.static(path.join(__dirname, '../public')));
 
 // ── ERRO ──────────────────────────────────────────────────
 // Ultimo middleware: registra o erro completo no log e devolve mensagem

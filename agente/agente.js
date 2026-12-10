@@ -34,6 +34,7 @@ const CONFIG = {
   // Sem padrão de propósito: um endereço chutado aqui vira tela preta silenciosa
   // no dia em que alguém esquecer de configurar. Melhor recusar a subir.
   servidor: process.env.CORPTV_SERVIDOR,
+  chaveAparelho: process.env.CORPTV_DEVICE_TOKEN || '',
   // Tela inicial, opcional. Normalmente a tela é escolhida no painel (Telas →
   // Aparelhos); esta variável só vale para quem instalou antes disso ou sem painel.
   tela: process.env.CORPTV_TELA || '',
@@ -57,6 +58,11 @@ const CONFIG = {
 if (!CONFIG.servidor) {
   console.error('CORPTV_SERVIDOR nao foi configurado. Exemplo: http://192.168.0.10:3000');
   console.error('No Raspberry Pi, a linha fica em /etc/systemd/system/corptv-agente.service');
+  process.exit(1);
+}
+if (CONFIG.chaveAparelho && (!/^https:\/\//i.test(CONFIG.servidor) ||
+    !/^[A-Za-z0-9_-]{43,128}$/.test(CONFIG.chaveAparelho))) {
+  console.error('A credencial do aparelho exige CORPTV_SERVIDOR em HTTPS e um token válido.');
   process.exit(1);
 }
 
@@ -140,7 +146,12 @@ function pedir(url, opcoes) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.request(u, Object.assign({ timeout: 20000, lookup: procurarServidor }, opcoes || {}), resolve);
+    const options = Object.assign({ timeout: 20000, lookup: procurarServidor }, opcoes || {});
+    if (CONFIG.chaveAparelho && u.origin === new URL(CONFIG.servidor).origin) {
+      options.headers = { ...options.headers, 'X-CorpTV-Device': aparelho.id,
+        Authorization: 'Bearer ' + CONFIG.chaveAparelho };
+    }
+    const req = lib.request(u, options, resolve);
     req.on('error', reject);
     req.on('timeout', () => { req.destroy(new Error('tempo esgotado')); });
     if (opcoes && opcoes.corpo) req.write(opcoes.corpo);
