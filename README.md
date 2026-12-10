@@ -261,3 +261,10 @@ A pasta [`ops`](ops/) inclui watchdog, backup e registro das tarefas agendadas. 
 ## Licença
 
 Distribuído sob a [licença MIT](LICENSE).
+# Autenticação dos aparelhos
+
+O modo autenticado é habilitado com CORPTV_DEVICE_KEYS_FILE apontando para um JSON fora do repositório, restrito à conta do servidor. O arquivo mapeia o UUID de cada aparelho ao SHA-256 de seu token. Use um token aleatório distinto de 32 bytes em base64url para cada aparelho. O UUID fica no arquivo aparelho.json do cache do agente.
+
+Configure CORPTV_DEVICE_TOKEN no serviço do agente e use HTTPS em CORPTV_SERVIDOR. O proxy deve encaminhar HTTPS somente por uma origem local confiável, com CORPTV_TRUST_PROXY=1 quando aplicável. Atribua cada aparelho à tela no painel. A playlist e a mídia daquela tela ficam disponíveis ao agente. O painel mantém a prévia com sua própria sessão.
+
+Provisionar os agentes antes de habilitar o arquivo no servidor evita interromper as TVs existentes. Players diretos sem sessão ou agente não funcionarão após ativar esse modo. Atualize os hashes fora do Git e reinicie o servidor para rotacionar ou remover credenciais. As cópias offline já baixadas continuam regidas pelas políticas locais de cache.

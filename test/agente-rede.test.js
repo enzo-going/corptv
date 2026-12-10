@@ -45,7 +45,8 @@ test('com o DNS falhando, a Pi usa o último endereço em que o servidor respond
 });
 
 test('o agente pede ao servidor pela busca que lembra o endereço e usa mais threads', () => {
-  assert.match(codigo, /lib\.request\(u, Object\.assign\(\{ timeout: 20000, lookup: procurarServidor \}/);
+  assert.match(codigo, /const options = Object\.assign\(\{ timeout: 20000, lookup: procurarServidor \}/);
+  assert.match(codigo, /lib\.request\(u, options, resolve\)/);
   const servico = fs.readFileSync(path.join(__dirname, '../agente/corptv-agente.service'), 'utf8');
   assert.match(servico, /^Environment=UV_THREADPOOL_SIZE=16$/m);
 });
